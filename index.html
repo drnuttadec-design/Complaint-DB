@@ -1,0 +1,952 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard ข้อมูลข้อร้องเรียน รพ.ศรีสังวรสุโขทัย (Demo Version)</title>
+    
+    <!-- Google Fonts: Prompt -->
+    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Chart.js & Plugin DataLabels -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.0.0"></script>
+    
+    <!-- PapaParse for CSV -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.3.0/papaparse.min.js"></script>
+    
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Prompt', 'sans-serif'],
+                    },
+                    colors: {
+                        primary: '#1e3a8a', // Royal Blue
+                        secondary: '#d97706', // Gold
+                        accent: '#f59e0b',
+                        pastelPink: '#fbcfe8',
+                        pastelPinkDark: '#f472b6',
+                        pastelBlue: '#bae6fd',
+                        pastelBlueDark: '#3b82f6',
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body { background-color: #f0f4f8; }
+        .card-3d {
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+            border: 1px solid #e2e8f0;
+            cursor: pointer;
+        }
+        .card-3d:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 20px 25px -5px rgba(30, 58, 138, 0.15), 0 10px 10px -5px rgba(30, 58, 138, 0.1);
+        }
+        .gradient-text {
+            background: linear-gradient(to right, #1e3a8a, #d97706);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        .gradient-bg { background: linear-gradient(135deg, #1e40af 0%, #1e3a8a 100%); }
+        .fade-in { animation: fadeIn 0.3s ease-in-out; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+        #globalChartOverlay {
+            backdrop-filter: blur(5px);
+            background-color: rgba(0, 0, 0, 0.4);
+        }
+        
+        /* Typewriter effect for AI text */
+        .typing-effect {
+            animation: fadeIn 1s ease-in;
+        }
+
+        /* Toast Notification */
+        #toast {
+            visibility: hidden;
+            min-width: 250px;
+            background-color: #333;
+            color: #fff;
+            text-align: center;
+            border-radius: 8px;
+            padding: 16px;
+            position: fixed;
+            z-index: 999;
+            right: 30px;
+            bottom: 30px;
+            font-size: 14px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+            opacity: 0;
+            transition: opacity 0.5s, bottom 0.5s;
+        }
+        #toast.show {
+            visibility: visible;
+            opacity: 1;
+            bottom: 50px;
+        }
+    </style>
+</head>
+<body class="text-slate-700 min-h-screen pb-10 font-sans relative">
+
+    <!-- Toast Notification -->
+    <div id="toast"><i class="fa-solid fa-circle-check text-green-400 mr-2"></i> โหลดข้อมูลสาธิตเรียบร้อย (Demo Data)</div>
+
+    <!-- Global Chart Overlay -->
+    <div id="globalChartOverlay" class="fixed inset-0 z-[100] hidden items-center justify-center fade-in" onclick="if(event.target === this) hideGlobalChart()">
+        <div class="bg-white rounded-3xl shadow-2xl p-8 max-w-4xl w-full border-4 border-secondary relative mx-4 flex flex-col md:flex-row gap-6 max-h-[90vh] overflow-y-auto">
+            
+            <!-- Close Button -->
+            <button onclick="hideGlobalChart()" class="absolute top-4 right-4 text-slate-400 hover:text-red-500 transition text-2xl z-10">
+                <i class="fa-solid fa-circle-xmark"></i>
+            </button>
+
+            <!-- Chart Section -->
+            <div class="w-full md:w-5/12 flex flex-col items-center justify-center">
+                <h3 id="overlayTitle" class="text-xl font-bold text-center mb-4 text-primary">รายละเอียด</h3>
+                <div class="h-64 w-full relative">
+                    <canvas id="overlayCanvas"></canvas>
+                </div>
+            </div>
+
+            <!-- AI Summary Section -->
+            <div class="w-full md:w-7/12 bg-slate-50 rounded-2xl p-5 border border-slate-200 flex flex-col">
+                <div class="flex items-center gap-2 mb-3">
+                    <div class="bg-gradient-to-r from-purple-600 to-pink-500 text-white px-3 py-1 rounded-lg text-sm font-bold shadow-sm">
+                        <i class="fa-solid fa-robot mr-1"></i> AI Smart Summary
+                    </div>
+                </div>
+                
+                <div id="aiContent" class="flex-grow text-sm text-slate-600 leading-relaxed font-medium overflow-y-auto min-h-[200px] max-h-[300px] pr-2">
+                    <div class="flex flex-col items-center justify-center h-full text-slate-400 gap-2">
+                        <i class="fa-solid fa-wand-magic-sparkles text-3xl opacity-50"></i>
+                        <p class="italic">กดปุ่มด้านล่างเพื่อให้ AI อ่านข้อมูลดิบและสรุป...</p>
+                    </div>
+                </div>
+
+                <button onclick="generateAISummary()" class="mt-4 w-full bg-secondary hover:bg-yellow-600 text-white py-3 rounded-xl font-bold shadow-md transition transform active:scale-[0.98] flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-bolt"></i> วิเคราะห์ข้อมูลดิบ
+                </button>
+            </div>
+            
+        </div>
+        <div class="absolute bottom-10 text-white/80 text-sm font-light">กด ESC เพื่อปิดหน้าต่าง</div>
+    </div>
+
+    <!-- Header -->
+    <header class="bg-white shadow-lg sticky top-0 z-50 border-b-2 border-secondary">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+            <div class="flex flex-col md:flex-row justify-between items-center gap-4">
+                <div class="flex items-center gap-4">
+                    <!-- LOGO SECTION -->
+                    <div class="bg-white p-1 rounded-xl shadow-sm border border-slate-100 overflow-hidden h-20 w-20 flex items-center justify-center">
+                        <img src="https://drive.google.com/thumbnail?id=152jSCN-fbUj12zxVeTGN14hQnCchzITM&sz=w200" 
+                             alt="Logo Srisangworn" 
+                             class="h-full w-full object-contain">
+                    </div>
+                    <div>
+                        <h1 class="text-2xl font-bold gradient-text uppercase tracking-wide drop-shadow-sm">ข้อมูลข้อร้องเรียน รพ.ศรีสังวรสุโขทัย</h1>
+                        <p class="text-sm text-slate-500 font-medium">โดย คณะกรรมการจัดการข้อร้องเรียนและข้อเสนอแนะ</p>
+                    </div>
+                </div>
+                
+                <div class="flex items-center gap-2 bg-slate-50 p-2 rounded-lg border border-slate-200 shadow-inner">
+                    <label for="csvInput" class="cursor-pointer bg-white text-primary px-4 py-2 rounded-md shadow-sm border border-blue-100 hover:bg-blue-50 transition font-medium text-sm flex items-center gap-2">
+                        <i class="fa-solid fa-file-csv"></i> Import CSV
+                    </label>
+                    <input type="file" id="csvInput" accept=".csv" class="hidden">
+                    <span id="fileName" class="text-xs text-slate-400">ยังไม่ได้เลือกไฟล์</span>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+
+        <!-- Filters Section -->
+        <section class="bg-white rounded-2xl p-6 shadow-md border-l-8 border-primary card-3d cursor-default">
+            <div class="flex justify-between items-center mb-4 border-b border-slate-100 pb-2">
+                <h2 class="text-lg font-bold text-primary"><i class="fa-solid fa-filter mr-2"></i>ตัวกรองข้อมูล (Filters)</h2>
+                <button onclick="resetFilters()" class="text-sm text-secondary hover:text-yellow-700 font-medium transition"><i class="fa-solid fa-rotate-right"></i> รีเซ็ตตัวกรอง</button>
+            </div>
+            
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div class="col-span-1 md:col-span-2 grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="block text-xs font-bold text-primary mb-1">ตั้งแต่วันที่</label>
+                        <input type="date" id="startDate" class="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary text-slate-600">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-primary mb-1">ถึงวันที่</label>
+                        <input type="date" id="endDate" class="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary text-slate-600">
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-primary mb-1">แผนก / หน่วยงาน</label>
+                    <select id="filterDept" class="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-secondary text-slate-600">
+                        <option value="">ทั้งหมด</option>
+                    </select>
+                </div>
+                 <div>
+                    <label class="block text-xs font-bold text-primary mb-1">ประเภทการแจ้ง</label>
+                    <select id="filterType" class="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-secondary text-slate-600">
+                        <option value="">ทั้งหมด</option>
+                    </select>
+                </div>
+            </div>
+        </section>
+
+        <!-- KPI Cards Grid -->
+        <section class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+            <!-- Quality + -->
+            <div class="bg-white rounded-2xl p-6 h-40 card-3d border-t-4 border-pink-300 relative overflow-hidden group" onclick="showGlobalChart('qualPos', 'คุณภาพบริการ (เชิงบวก)')">
+                <div class="card-content h-full flex flex-col justify-between">
+                    <div class="flex justify-between items-start z-10 relative">
+                        <div>
+                            <p class="text-slate-500 text-base font-medium">คุณภาพบริการ (บวก)</p>
+                            <h3 id="kpiQualPos" class="text-5xl font-bold text-pink-400 mt-2">0</h3>
+                        </div>
+                        <div class="bg-pink-100 p-3 rounded-xl text-pink-400">
+                            <i class="fa-solid fa-star text-2xl"></i>
+                        </div>
+                    </div>
+                    <div class="text-right text-xs text-pink-300 font-light group-hover:text-pink-500 transition"><i class="fa-solid fa-hand-pointer animate-bounce"></i> คลิกเพื่อดูรายละเอียด</div>
+                </div>
+            </div>
+            <!-- Behavior + -->
+            <div class="bg-white rounded-2xl p-6 h-40 card-3d border-t-4 border-pink-300 relative overflow-hidden group" onclick="showGlobalChart('behavPos', 'พฤติกรรมบริการ (เชิงบวก)')">
+                <div class="card-content h-full flex flex-col justify-between">
+                    <div class="flex justify-between items-start z-10 relative">
+                        <div>
+                            <p class="text-slate-500 text-base font-medium">พฤติกรรมบริการ (บวก)</p>
+                            <h3 id="kpiBehavPos" class="text-5xl font-bold text-pink-400 mt-2">0</h3>
+                        </div>
+                        <div class="bg-pink-100 p-3 rounded-xl text-pink-400">
+                            <i class="fa-solid fa-heart text-2xl"></i>
+                        </div>
+                    </div>
+                    <div class="text-right text-xs text-pink-300 font-light group-hover:text-pink-500 transition"><i class="fa-solid fa-hand-pointer animate-bounce"></i> คลิกเพื่อดูรายละเอียด</div>
+                </div>
+            </div>
+            <!-- Env + -->
+            <div class="bg-white rounded-2xl p-6 h-40 card-3d border-t-4 border-pink-300 relative overflow-hidden group" onclick="showGlobalChart('envPos', 'สวล./อาคาร (เชิงบวก)')">
+                <div class="card-content h-full flex flex-col justify-between">
+                    <div class="flex justify-between items-start z-10 relative">
+                        <div>
+                            <p class="text-slate-500 text-base font-medium">สวล./อาคาร (บวก)</p>
+                            <h3 id="kpiEnvPos" class="text-5xl font-bold text-pink-400 mt-2">0</h3>
+                        </div>
+                        <div class="bg-pink-100 p-3 rounded-xl text-pink-400">
+                            <i class="fa-solid fa-tree text-2xl"></i>
+                        </div>
+                    </div>
+                    <div class="text-right text-xs text-pink-300 font-light group-hover:text-pink-500 transition"><i class="fa-solid fa-hand-pointer animate-bounce"></i> คลิกเพื่อดูรายละเอียด</div>
+                </div>
+            </div>
+            <!-- Quality - -->
+            <div class="bg-white rounded-2xl p-6 h-40 card-3d border-t-4 border-blue-300 relative overflow-hidden group" onclick="showGlobalChart('qualNeg', 'คุณภาพบริการ (เชิงลบ)')">
+                <div class="card-content h-full flex flex-col justify-between">
+                    <div class="flex justify-between items-start z-10 relative">
+                        <div>
+                            <p class="text-slate-500 text-base font-medium">คุณภาพบริการ (ลบ)</p>
+                            <h3 id="kpiQualNeg" class="text-5xl font-bold text-blue-400 mt-2">0</h3>
+                        </div>
+                        <div class="bg-blue-100 p-3 rounded-xl text-blue-400">
+                            <i class="fa-solid fa-star-half-stroke text-2xl"></i>
+                        </div>
+                    </div>
+                    <div class="text-right text-xs text-blue-300 font-light group-hover:text-blue-500 transition"><i class="fa-solid fa-hand-pointer animate-bounce"></i> คลิกเพื่อดูรายละเอียด</div>
+                </div>
+            </div>
+            <!-- Behavior - -->
+            <div class="bg-white rounded-2xl p-6 h-40 card-3d border-t-4 border-blue-300 relative overflow-hidden group" onclick="showGlobalChart('behavNeg', 'พฤติกรรมบริการ (เชิงลบ)')">
+                <div class="card-content h-full flex flex-col justify-between">
+                    <div class="flex justify-between items-start z-10 relative">
+                        <div>
+                            <p class="text-slate-500 text-base font-medium">พฤติกรรมบริการ (ลบ)</p>
+                            <h3 id="kpiBehavNeg" class="text-5xl font-bold text-blue-400 mt-2">0</h3>
+                        </div>
+                        <div class="bg-blue-100 p-3 rounded-xl text-blue-400">
+                            <i class="fa-solid fa-user-injured text-2xl"></i>
+                        </div>
+                    </div>
+                    <div class="text-right text-xs text-blue-300 font-light group-hover:text-blue-500 transition"><i class="fa-solid fa-hand-pointer animate-bounce"></i> คลิกเพื่อดูรายละเอียด</div>
+                </div>
+            </div>
+            <!-- Env - -->
+            <div class="bg-white rounded-2xl p-6 h-40 card-3d border-t-4 border-blue-300 relative overflow-hidden group" onclick="showGlobalChart('envNeg', 'สวล./อาคาร (เชิงลบ)')">
+                <div class="card-content h-full flex flex-col justify-between">
+                    <div class="flex justify-between items-start z-10 relative">
+                        <div>
+                            <p class="text-slate-500 text-base font-medium">สวล./อาคาร (ลบ)</p>
+                            <h3 id="kpiEnvNeg" class="text-5xl font-bold text-blue-400 mt-2">0</h3>
+                        </div>
+                        <div class="bg-blue-100 p-3 rounded-xl text-blue-400">
+                            <i class="fa-solid fa-triangle-exclamation text-2xl"></i>
+                        </div>
+                    </div>
+                    <div class="text-right text-xs text-blue-300 font-light group-hover:text-blue-500 transition"><i class="fa-solid fa-hand-pointer animate-bounce"></i> คลิกเพื่อดูรายละเอียด</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Charts Section -->
+        <section class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+            <div class="bg-white rounded-2xl p-6 shadow-lg card-3d col-span-1 cursor-default">
+                <h3 class="text-lg font-bold text-slate-700 mb-4 w-full text-left border-l-4 border-secondary pl-3">จำนวนเรื่องตามประเภท (Standardized)</h3>
+                <div class="w-full relative h-96">
+                    <canvas id="typeChart"></canvas>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-2xl p-6 shadow-lg card-3d col-span-1 cursor-default">
+                <h3 class="text-lg font-bold text-slate-700 mb-4 border-l-4 border-primary pl-3">ปริมาณเรื่องแยกตามแผนก (+/-)</h3>
+                <div class="w-full relative h-96">
+                    <canvas id="deptChart"></canvas>
+                </div>
+                <div class="flex justify-center gap-6 mt-4 text-sm font-medium">
+                    <div class="flex items-center gap-2"><span class="w-3 h-3 bg-pink-400 rounded-full"></span> เชิงบวก (ขึ้น)</div>
+                    <div class="flex items-center gap-2"><span class="w-3 h-3 bg-blue-500 rounded-full"></span> เชิงลบ (ลง)</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Admin Section -->
+        <section class="mt-12 mb-12">
+            <div id="loginSection" class="max-w-md mx-auto bg-white rounded-2xl shadow-xl overflow-hidden text-center card-3d border border-slate-100 cursor-default">
+                <div class="bg-gradient-to-r from-blue-900 to-blue-700 p-4">
+                    <h3 class="text-white font-bold text-lg"><i class="fa-solid fa-lock mr-2"></i>Admin Area</h3>
+                    <p class="text-blue-100 text-xs">เข้าสู่ระบบเพื่อดูรายละเอียด</p>
+                </div>
+                <div class="p-8 space-y-4">
+                    <input type="text" id="username" class="w-full p-2 border border-slate-300 rounded-lg" placeholder="admin">
+                    <input type="password" id="password" class="w-full p-2 border border-slate-300 rounded-lg" placeholder="••••">
+                    <button onclick="checkLogin()" class="w-full bg-gradient-to-r from-blue-700 to-yellow-500 text-white py-2 rounded-lg font-bold shadow-md">เข้าสู่ระบบ</button>
+                    <p id="loginError" class="text-red-500 text-sm hidden">รหัสผ่านไม่ถูกต้อง</p>
+                </div>
+            </div>
+
+            <div id="adminPanel" class="hidden animate-fade-in-up">
+                <div class="bg-white rounded-2xl shadow-xl overflow-hidden card-3d border-t-4 border-blue-900 cursor-default">
+                    <div class="p-4 bg-slate-50 border-b border-slate-200 flex justify-between items-center">
+                        <h3 class="font-bold text-lg text-slate-700">รายละเอียดข้อร้องเรียน</h3>
+                        <button onclick="logout()" class="text-sm text-red-500 hover:text-red-700">ออกจากระบบ</button>
+                    </div>
+                    <div class="overflow-x-auto p-4">
+                        <table class="w-full text-sm text-left text-slate-600">
+                            <thead class="text-xs text-slate-700 uppercase bg-blue-50 text-blue-900">
+                                <tr>
+                                    <th class="px-4 py-3">ID</th>
+                                    <th class="px-4 py-3">วันที่</th>
+                                    <th class="px-4 py-3">แผนก</th>
+                                    <th class="px-4 py-3">ประเภท (System)</th>
+                                    <th class="px-4 py-3 w-1/3">รายละเอียด</th>
+                                </tr>
+                            </thead>
+                            <tbody id="dataTableBody" class="divide-y divide-slate-200"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <footer class="text-center text-slate-400 text-sm py-4">&copy; 2025 คณะกรรมการจัดการข้อร้องเรียนและข้อเสนอแนะ รพ.ศรีสังวรสุโขทัย</footer>
+
+    <script>
+        Chart.register(ChartDataLabels);
+
+        let allData = [];
+        let filteredData = [];
+        let typeChartInstance = null;
+        let deptChartInstance = null;
+        let globalChartInstance = null;
+        let currentKpiKeyForAI = ""; 
+
+        // UPDATED: Expanded Mock Data for Demo
+        const mockData = [
+            { "หมายเลขข้อร้องเรียน": "68-310", "วันที่เกิดเหตุ": "2025-09-26", "แผนก": "งานแพทย์แผนไทย", "ประเภทการแจ้ง": "พฤติกรรม บริการลบ", "ชื่นชม": "-", "ร้องเรียน": "อยากให้ เจ้าหน้าที่ปรับปรุงเรื่องการพูดคุยกันระหว่างปฏิบัติหน้าที่ที่เสียงดังเกินไป และปรับปรุงเรื่องการโทรตามคนไข้ระหว่างนวดคนไข้อื่นอยู่", "กลุ่มงานตอบ": "กลุ่มงานแพทย์แผนไทยและการแพทย์ทางเลือก" },
+            { "หมายเลขข้อร้องเรียน": "68-309", "วันที่เกิดเหตุ": "2025-09-09", "แผนก": "งานคลินิกพิเศษ", "ประเภทการแจ้ง": "สวล/อาคาร สถานที่ลบ", "ชื่นชม": "-", "ร้องเรียน": "บริเวณชั้น 2 ตรงเครื่องวัดความดันไม่มีกระดาษ ให้เขียนความดันเอง ผู้สูงอายุบางคนเขียนไม่ได้ ควรมีกระดาษในเครื่องวัดความดัน", "กลุ่มงานตอบ": "งานคลินิกพิเศษ" },
+            { "หมายเลขข้อร้องเรียน": "65-007", "วันที่เกิดเหตุ": "2022-09-24", "แผนก": "งานอุบัติเหตุและฉุกเฉิน", "ประเภทการแจ้ง": "สวล/อาคาร สถานที่ลบ", "ชื่นชม": "-", "ร้องเรียน": "แอร์ห้องฉุกเฉินร้อนมากค่ะ เคยไปใช้บริการต้องนอนสังเกตอาการ 2 ชั่วโมง หายใจไม่ออกเลยค่ะ", "กลุ่มงานตอบ": "งานอุบัติเหตุและฉุกเฉิน" },
+            { "หมายเลขข้อร้องเรียน": "65-006", "วันที่เกิดเหตุ": "2022-09-30", "แผนก": "งานผู้ป่วยนอก", "ประเภทการแจ้ง": "พฤติกรรม บริการลบ", "ชื่นชม": "-", "ร้องเรียน": "พยาบาลซักประวัติ 1 พูดจาไม่โอเคเลย เหมือนพูดธรรมดาแต่น้ำเสียงไม่ธรรมดา รวม ๆ คือ พูดไม่เพราะเลย", "กลุ่มงานตอบ": "งานผู้ป่วยนอก" },
+            { "หมายเลขข้อร้องเรียน": "65-005", "วันที่เกิดเหตุ": "2022-10-03", "แผนก": "กลุ่มการพยาบาล", "ประเภทการแจ้ง": "พฤติกรรม บริการลบ", "ชื่นชม": "-", "ร้องเรียน": "ยายเราเข้ารักษาตัวโรงพบาลนี้ พยาบาลกะเช้าบริการก้อดีนะ แต่กะดึกบริการไม่ดีชอบวีนใส่ญาติและคนไข้ พูดจาไม่ดี ปิดไฟนอนตั้งแต่ตี 3 ไม่สนใจคนไข้เลย", "กลุ่มงานตอบ": "กลุ่มการพยาบาล" },
+            { "หมายเลขข้อร้องเรียน": "65-004", "วันที่เกิดเหตุ": "2022-10-05", "แผนก": "อายุรกรรมชาย", "ประเภทการแจ้ง": "พฤติกรรม บริการบวก", "ชื่นชม": "พยาบาลดูแลดีมาก พูดจาไพเราะ เอาใจใส่คนไข้ดีเยี่ยม ขอบคุณมากครับ", "ร้องเรียน": "-", "กลุ่มงานตอบ": "อายุรกรรม" },
+            { "หมายเลขข้อร้องเรียน": "65-008", "วันที่เกิดเหตุ": "2022-10-06", "แผนก": "อายุรกรรมหญิง", "ประเภทการแจ้ง": "คุณภาพ บริการบวก", "ชื่นชม": "คุณหมอเก่งมาก รักษาหายไว พยาบาลก็น่ารักทุกคน", "ร้องเรียน": "-", "กลุ่มงานตอบ": "อายุรกรรม" },
+            { "หมายเลขข้อร้องเรียน": "65-009", "วันที่เกิดเหตุ": "2022-10-07", "แผนก": "งานผู้ป่วยนอก", "ประเภทการแจ้ง": "พฤติกรรม บริการบวก", "ชื่นชม": "เจ้าหน้าที่หน้าห้องตรวจพูดเพราะ ให้คำแนะนำดีมากค่ะ ประทับใจ", "ร้องเรียน": "-", "กลุ่มงานตอบ": "งานผู้ป่วยนอก" },
+            { "หมายเลขข้อร้องเรียน": "66-015", "วันที่เกิดเหตุ": "2023-01-15", "แผนก": "ทันตกรรม", "ประเภทการแจ้ง": "คุณภาพ บริการบวก", "ชื่นชม": "คุณหมอมือเบามาก ถอนฟันไม่เจ็บเลย ให้คำแนะนำการดูแลฟันดีมาก", "ร้องเรียน": "-", "กลุ่มงานตอบ": "ทันตกรรม" },
+            { "หมายเลขข้อร้องเรียน": "66-022", "วันที่เกิดเหตุ": "2023-02-20", "แผนก": "เภสัชกรรม", "ประเภทการแจ้ง": "ความรวดเร็ว บริการลบ", "ชื่นชม": "-", "ร้องเรียน": "รอรับยานานมาก ช่องจ่ายยาเปิดน้อย คนไข้เยอะแต่เจ้าหน้าที่ทำงานช้า", "กลุ่มงานตอบ": "เภสัชกรรม" },
+            { "หมายเลขข้อร้องเรียน": "66-045", "วันที่เกิดเหตุ": "2023-03-10", "แผนก": "กายภาพบำบัด", "ประเภทการแจ้ง": "พฤติกรรม บริการบวก", "ชื่นชม": "นักกายภาพน่ารัก สอนท่าบริหารเข้าใจง่าย อาการปวดหลังดีขึ้นเยอะเลย", "ร้องเรียน": "-", "กลุ่มงานตอบ": "กายภาพบำบัด" },
+            { "หมายเลขข้อร้องเรียน": "67-102", "วันที่เกิดเหตุ": "2024-06-12", "แผนก": "งานโภชนาการ", "ประเภทการแจ้ง": "คุณภาพ บริการลบ", "ชื่นชม": "-", "ร้องเรียน": "อาหารผู้ป่วยรสชาติจืดชืดมาก อยากให้ปรับปรุงรสชาติหน่อยครับ", "กลุ่มงานตอบ": "งานโภชนาการ" },
+            { "หมายเลขข้อร้องเรียน": "67-150", "วันที่เกิดเหตุ": "2024-08-05", "แผนก": "งานผู้ป่วยนอก", "ประเภทการแจ้ง": "สวล/อาคาร สถานที่ลบ", "ชื่นชม": "-", "ร้องเรียน": "ห้องน้ำหญิงสกปรก มีกลิ่นเหม็น ไม่มีกระดาษทิชชู่", "กลุ่มงานตอบ": "งานผู้ป่วยนอก" },
+            { "หมายเลขข้อร้องเรียน": "68-001", "วันที่เกิดเหตุ": "2024-10-01", "แผนก": "งานอุบัติเหตุและฉุกเฉิน", "ประเภทการแจ้ง": "คุณภาพ บริการบวก", "ชื่นชม": "ขอบคุณทีมแพทย์ห้องฉุกเฉินที่ช่วยชีวิตคุณพ่อไว้ ทำงานรวดเร็วและเป็นมืออาชีพมาก", "ร้องเรียน": "-", "กลุ่มงานตอบ": "งานอุบัติเหตุและฉุกเฉิน" },
+            { "หมายเลขข้อร้องเรียน": "68-012", "วันที่เกิดเหตุ": "2024-11-15", "แผนก": "รังสีวิทยา", "ประเภทการแจ้ง": "พฤติกรรม บริการลบ", "ชื่นชม": "-", "ร้องเรียน": "เจ้าหน้าที่ห้องเอกซเรย์พูดเสียงแข็ง สั่งให้ทำท่าทางแบบหงุดหงิด", "กลุ่มงานตอบ": "รังสีวิทยา" }
+        ];
+
+        window.onload = function() {
+            processData(mockData);
+            
+            // Show Toast Notification
+            showToast();
+
+            document.getElementById('startDate').addEventListener('change', applyFilters);
+            document.getElementById('endDate').addEventListener('change', applyFilters);
+            document.getElementById('filterDept').addEventListener('change', applyFilters);
+            document.getElementById('filterType').addEventListener('change', applyFilters);
+            document.getElementById('csvInput').addEventListener('change', handleFileUpload);
+            
+            document.addEventListener('keydown', function(event) {
+                if (event.key === "Escape") {
+                    hideGlobalChart();
+                }
+            });
+        };
+
+        function showToast() {
+            const x = document.getElementById("toast");
+            x.className = "show";
+            setTimeout(function(){ x.className = x.className.replace("show", ""); }, 4000);
+        }
+
+        function handleFileUpload(event) {
+            const file = event.target.files[0];
+            if (file) {
+                document.getElementById('fileName').textContent = file.name;
+                Papa.parse(file, {
+                    header: true,
+                    skipEmptyLines: true,
+                    complete: function(results) {
+                        const cleanedData = results.data.map(row => {
+                            const newRow = {};
+                            for (let key in row) newRow[key.trim()] = row[key];
+                            return newRow;
+                        });
+                        processData(cleanedData);
+                        alert("นำเข้าข้อมูลเรียบร้อยแล้ว (Import Successful)");
+                    },
+                    error: function(err) { alert("Error: " + err.message); }
+                });
+            }
+        }
+
+        function processData(data) {
+            allData = data;
+            populateSelectOptions('filterDept', 'แผนก');
+            populateSelectOptions('filterType', 'ประเภทการแจ้ง');
+            applyFilters();
+        }
+
+        function populateSelectOptions(elementId, key) {
+            const select = document.getElementById(elementId);
+            const currentVal = select.value;
+            const uniqueValues = [...new Set(allData.map(item => item[key]?.trim()).filter(Boolean))].sort();
+            select.innerHTML = '<option value="">ทั้งหมด</option>';
+            uniqueValues.forEach(val => {
+                const option = document.createElement('option');
+                option.value = val;
+                option.textContent = val;
+                select.appendChild(option);
+            });
+            select.value = currentVal;
+        }
+
+        function classifyData(d) {
+            const type = (d['ประเภทการแจ้ง'] || "").toLowerCase();
+            const praise = (d['ชื่นชม'] || "").toLowerCase();
+            const complaint = (d['ร้องเรียน'] || "").toLowerCase();
+
+            let isPos = type.includes('บวก') || type.includes('ชมเชย') || type.includes('คำชม');
+            let isNeg = type.includes('ลบ') || type.includes('ร้องเรียน');
+
+            if (!isPos && !isNeg) {
+                if (praise.length > 2 && praise !== '-') isPos = true;
+                else if (complaint.length > 2 && complaint !== '-') isNeg = true;
+            }
+
+            let category = "อื่นๆ";
+            if (type.includes('คุณภาพ')) category = "คุณภาพบริการ";
+            else if (type.includes('พฤติกรรม')) category = "พฤติกรรมบริการ";
+            else if (type.includes('สวล') || type.includes('อาคาร') || type.includes('สถานที่') || type.includes('สิ่งแวดล้อม')) category = "สวล./อาคาร";
+
+            if (category === "อื่นๆ") return { key: 'other', label: 'อื่นๆ', isPos: false };
+            if (isPos) return { key: getPosKey(category), label: category + ' (บวก)', isPos: true };
+            if (isNeg) return { key: getNegKey(category), label: category + ' (ลบ)', isPos: false };
+            
+            return { key: 'other', label: 'อื่นๆ (' + category + ')', isPos: false };
+        }
+
+        function getPosKey(cat) {
+            if(cat === "คุณภาพบริการ") return 'qualPos';
+            if(cat === "พฤติกรรมบริการ") return 'behavPos';
+            if(cat === "สวล./อาคาร") return 'envPos';
+            return 'other';
+        }
+
+        function getNegKey(cat) {
+            if(cat === "คุณภาพบริการ") return 'qualNeg';
+            if(cat === "พฤติกรรมบริการ") return 'behavNeg';
+            if(cat === "สวล./อาคาร") return 'envNeg';
+            return 'other';
+        }
+
+        function applyFilters() {
+            const startDate = document.getElementById('startDate').value;
+            const endDate = document.getElementById('endDate').value;
+            const dept = document.getElementById('filterDept').value;
+            const type = document.getElementById('filterType').value;
+
+            filteredData = allData.filter(row => {
+                const rowDate = row['วันที่เกิดเหตุ'] || '';
+                let dateMatch = true;
+                if (startDate && rowDate < startDate) dateMatch = false;
+                if (endDate && rowDate > endDate) dateMatch = false;
+
+                return dateMatch &&
+                       (!dept || (row['แผนก'] && row['แผนก'].trim() === dept)) &&
+                       (!type || (row['ประเภทการแจ้ง'] && row['ประเภทการแจ้ง'].trim() === type));
+            });
+
+            updateKPIs();
+            updateCharts();
+            if(!document.getElementById('adminPanel').classList.contains('hidden')) {
+                renderTable();
+            }
+        }
+
+        function resetFilters() {
+            document.getElementById('startDate').value = "";
+            document.getElementById('endDate').value = "";
+            document.getElementById('filterDept').value = "";
+            document.getElementById('filterType').value = "";
+            applyFilters();
+        }
+
+        function updateKPIs() {
+            let kpis = { qualPos: 0, qualNeg: 0, behavPos: 0, behavNeg: 0, envPos: 0, envNeg: 0 };
+            filteredData.forEach(d => {
+                const result = classifyData(d);
+                if (kpis.hasOwnProperty(result.key)) kpis[result.key]++;
+            });
+            ['qualPos', 'qualNeg', 'behavPos', 'behavNeg', 'envPos', 'envNeg'].forEach(k => {
+                animateValue('kpi' + k.charAt(0).toUpperCase() + k.slice(1), parseInt(document.getElementById('kpi' + k.charAt(0).toUpperCase() + k.slice(1)).innerText), kpis[k], 500);
+            });
+        }
+
+        function animateValue(id, start, end, duration) {
+            const obj = document.getElementById(id);
+            if (!obj) return;
+            if (start === end) return;
+            let range = end - start;
+            let current = start;
+            let increment = end > start ? 1 : -1;
+            let stepTime = Math.abs(Math.floor(duration / range));
+            if (stepTime < 1) stepTime = 1; 
+            let timer = setInterval(function() {
+                current += increment;
+                obj.innerHTML = current;
+                if (current == end) clearInterval(timer);
+            }, stepTime);
+        }
+
+        function updateCharts() {
+            // 1. Bar Chart (Type)
+            const typeCounts = {};
+            filteredData.forEach(d => {
+                const result = classifyData(d);
+                typeCounts[result.label] = (typeCounts[result.label] || 0) + 1;
+            });
+            const typeLabels = Object.keys(typeCounts).sort();
+            const typeValues = typeLabels.map(l => typeCounts[l]);
+            
+            if(typeChartInstance) typeChartInstance.destroy();
+            const ctxType = document.getElementById('typeChart').getContext('2d');
+            typeChartInstance = new Chart(ctxType, {
+                type: 'bar',
+                data: {
+                    labels: typeLabels,
+                    datasets: [{
+                        label: 'จำนวนเรื่อง',
+                        data: typeValues,
+                        backgroundColor: typeLabels.map(l => l.includes('บวก') ? '#fbcfe8' : (l.includes('ลบ') ? '#bae6fd' : '#f59e0b')),
+                        borderColor: typeLabels.map(l => l.includes('บวก') ? '#f472b6' : (l.includes('ลบ') ? '#60a5fa' : '#d97706')),
+                        borderWidth: 1,
+                        borderRadius: 6,
+                    }]
+                },
+                options: {
+                    indexAxis: 'y',
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: { x: { beginAtZero: true } }
+                }
+            });
+
+            // 2. Diverging Bar Chart (Depts +/-)
+            const deptStats = {};
+            filteredData.forEach(d => {
+                const dep = d['แผนก'] || 'ไม่ระบุ';
+                const res = classifyData(d);
+                if (!deptStats[dep]) deptStats[dep] = { pos: 0, neg: 0, total: 0 };
+                
+                deptStats[dep].total++;
+                if (res.isPos) deptStats[dep].pos++;
+                else deptStats[dep].neg++; 
+            });
+
+            const sortedDepts = Object.entries(deptStats)
+                .sort((a,b) => b[1].total - a[1].total)
+                .slice(0, 10);
+            
+            const labels = sortedDepts.map(x => x[0]);
+            const posData = sortedDepts.map(x => x[1].pos);
+            const negData = sortedDepts.map(x => -x[1].neg); 
+
+            if(deptChartInstance) deptChartInstance.destroy();
+            const ctxDept = document.getElementById('deptChart').getContext('2d');
+            deptChartInstance = new Chart(ctxDept, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        {
+                            label: 'เชิงบวก',
+                            data: posData,
+                            backgroundColor: '#f472b6', 
+                            borderRadius: 4,
+                            stack: 'Stack 0'
+                        },
+                        {
+                            label: 'เชิงลบ',
+                            data: negData,
+                            backgroundColor: '#3b82f6', 
+                            borderRadius: 4,
+                            stack: 'Stack 0'
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    indexAxis: 'x', 
+                    scales: {
+                        x: {
+                            grid: { display: false }
+                        },
+                        y: {
+                            beginAtZero: true,
+                            grid: { color: (context) => context.tick.value === 0 ? '#333' : '#e2e8f0', lineWidth: (context) => context.tick.value === 0 ? 2 : 1 },
+                            ticks: {
+                                callback: function(value) {
+                                    return Math.abs(value); 
+                                }
+                            }
+                        }
+                    },
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    return context.dataset.label + ': ' + Math.abs(context.raw);
+                                }
+                            }
+                        },
+                        datalabels: {
+                            color: (context) => context.datasetIndex === 0 ? '#be185d' : '#1e40af',
+                            anchor: (context) => context.datasetIndex === 0 ? 'end' : 'start',
+                            align: (context) => context.datasetIndex === 0 ? 'top' : 'bottom',
+                            formatter: (value) => value === 0 ? '' : Math.abs(value),
+                            font: { weight: 'bold' }
+                        }
+                    }
+                }
+            });
+        }
+
+        // --- GLOBAL CENTER OVERLAY LOGIC ---
+        function showGlobalChart(kpiKey, title) {
+            currentKpiKeyForAI = kpiKey; 
+            const overlay = document.getElementById('globalChartOverlay');
+            const titleEl = document.getElementById('overlayTitle');
+            const canvas = document.getElementById('overlayCanvas');
+            const aiContent = document.getElementById('aiContent');
+            
+            titleEl.textContent = title;
+            aiContent.innerHTML = `<div class="flex flex-col items-center justify-center h-full text-slate-400 gap-2"><i class="fa-solid fa-wand-magic-sparkles text-3xl opacity-50"></i><p class="italic">กดปุ่มด้านล่างเพื่อให้ AI อ่านข้อมูลดิบและสรุป...</p></div>`;
+            overlay.classList.remove('hidden');
+            overlay.classList.add('flex');
+
+            let targetData = filteredData.filter(d => classifyData(d).key === kpiKey);
+            const deptCounts = {};
+            targetData.forEach(d => {
+                const dep = d['แผนก'] || 'ไม่ระบุ';
+                deptCounts[dep] = (deptCounts[dep] || 0) + 1;
+            });
+            const sortedDepts = Object.entries(deptCounts).sort((a,b) => b[1] - a[1]).slice(0, 8); 
+
+            const distinctColors = [
+                '#e60049', '#0bb4ff', '#50e991', '#e6d800', '#9b19f5', '#ffa300', '#dc0ab4', '#b3d4ff', '#00bfa0'
+            ];
+
+            if (globalChartInstance) globalChartInstance.destroy();
+            
+            const ctx = canvas.getContext('2d');
+            globalChartInstance = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: sortedDepts.map(x => x[0]),
+                    datasets: [{
+                        data: sortedDepts.map(x => x[1]),
+                        backgroundColor: distinctColors.slice(0, sortedDepts.length),
+                        borderWidth: 2,
+                        borderColor: '#ffffff'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { 
+                            display: true, 
+                            position: 'right',
+                            labels: {
+                                font: { family: 'Prompt', size: 12 },
+                                generateLabels: (chart) => {
+                                    const data = chart.data;
+                                    if (data.labels.length && data.datasets.length) {
+                                        const dataset = data.datasets[0];
+                                        const total = dataset.data.reduce((acc, val) => acc + val, 0);
+                                        return data.labels.map((label, i) => {
+                                            const value = dataset.data[i];
+                                            const percentage = ((value / total) * 100).toFixed(1) + '%';
+                                            return {
+                                                text: `${label} (${percentage})`,
+                                                fillStyle: dataset.backgroundColor[i],
+                                                index: i
+                                            };
+                                        });
+                                    }
+                                    return [];
+                                }
+                            }
+                        },
+                        datalabels: { display: false }
+                    },
+                    cutout: '60%'
+                }
+            });
+        }
+
+        function hideGlobalChart() {
+            const overlay = document.getElementById('globalChartOverlay');
+            overlay.classList.add('hidden');
+            overlay.classList.remove('flex');
+            if (globalChartInstance) globalChartInstance.destroy();
+        }
+
+        // --- AI ANALYZE FUNCTION (Refined Soft Tone) ---
+        function analyzeTextSoftly(texts, isPositive) {
+            // 1. Define Keywords & Soft Translations
+            const topicMap = {
+                // Negative (Concise & Actionable)
+                'speech_bad': { 
+                    keywords: ["พูดไม่ดี", "ตะคอก", "เสียงดัง", "น้ำเสียง", "ไม่สุภาพ", "พูดจา", "พูดไม่เพราะ", "วีน"], 
+                    label: "ด้านการสื่อสาร",
+                    phrase: "ควรปรับปรุงเรื่องน้ำเสียงและถ้อยคำให้สุภาพนุ่มนวล" 
+                },
+                'service_slow': { 
+                    keywords: ["ช้า", "นาน", "ล่าช้า", "รอนาน"], 
+                    label: "ด้านความรวดเร็ว", 
+                    phrase: "ควรปรับปรุงความรวดเร็วในการให้บริการและลดเวลารอคอย" 
+                },
+                'service_bad': { 
+                    keywords: ["ไม่สนใจ", "ไม่ดู", "แย่", "ไล่", "เมิน"], 
+                    label: "ด้านการดูแล", 
+                    phrase: "ควรเพิ่มความเอาใจใส่และดูแลผู้รับบริการให้ทั่วถึง" 
+                },
+                'info_unclear': { 
+                    keywords: ["ไม่ชัดเจน", "ไม่อธิบาย", "งง", "ไม่บอก"], 
+                    label: "ด้านข้อมูล", 
+                    phrase: "ควรอธิบายขั้นตอนการรักษาและให้ข้อมูลที่ชัดเจนยิ่งขึ้น" 
+                },
+                'env_bad': {
+                    keywords: ["ร้อน", "สกปรก", "เหม็น", "ยุง", "ไม่มี", "พัง"],
+                    label: "ด้านสถานที่",
+                    phrase: "ควรดูแลความสะอาดและความพร้อมของสิ่งอำนวยความสะดวก"
+                },
+
+                // Positive (Concise Praise)
+                'speech_good': { 
+                    keywords: ["พูดดี", "พูดเพราะ", "สุภาพ", "น่ารัก", "ยิ้มแย้ม", "เป็นกันเอง"], 
+                    label: "ด้านการสื่อสาร", 
+                    phrase: "โดดเด่นเรื่องวาจาสุภาพ ยิ้มแย้ม และเป็นกันเอง" 
+                },
+                'service_fast': { 
+                    keywords: ["รวดเร็ว", "เร็ว", "ไว"], 
+                    label: "ด้านความรวดเร็ว", 
+                    phrase: "โดดเด่นเรื่องการให้บริการที่รวดเร็วทันใจ" 
+                },
+                'service_good': { 
+                    keywords: ["บริการดี", "เอาใจใส่", "ดูแลดี", "ช่วยเหลือ", "ดีมาก", "ขอบคุณ", "ประทับใจ"], 
+                    label: "ด้านการดูแล", 
+                    phrase: "โดดเด่นเรื่องความเอาใจใส่และการดูแลอย่างดีเยี่ยม" 
+                }
+            };
+
+            const stats = {};
+            texts.forEach(text => {
+                for (const [key, config] of Object.entries(topicMap)) {
+                    // Check if category matches current polarity (pos/neg)
+                    const isCatPositive = !key.includes('bad') && !key.includes('slow') && !key.includes('unclear');
+                    if (isPositive !== isCatPositive) continue; 
+
+                    if (config.keywords.some(kw => text.includes(kw))) {
+                        stats[key] = (stats[key] || 0) + 1;
+                    }
+                }
+            });
+
+            // Find top categories
+            const topCategories = Object.entries(stats)
+                .sort((a, b) => b[1] - a[1])
+                .slice(0, 2); // Top 2 topics
+
+            if (topCategories.length > 0) {
+                const phrases = topCategories.map(([key, count]) => `<b>${topicMap[key].label}</b>`);
+                const softSentences = topCategories.map(([key, count]) => topicMap[key].phrase).join(" และ ");
+                return `<div class="mt-1 text-slate-600">ประเด็นหลัก: ${phrases.join(", ")}</div><div class="mt-1 text-slate-500 italic">"${softSentences}"</div>`;
+            } else {
+                return `<div class="mt-1 text-slate-500 italic">"พบประเด็นทั่วไป (ไม่ตรงกับคำสำคัญหลัก)"</div>`;
+            }
+        }
+
+        function generateAISummary() {
+            const aiContent = document.getElementById('aiContent');
+            aiContent.innerHTML = '<div class="text-center mt-8"><i class="fa-solid fa-spinner fa-spin text-secondary text-2xl"></i><p class="text-xs text-slate-400 mt-2">กำลังอ่านข้อมูลดิบและวิเคราะห์...</p></div>';
+
+            setTimeout(() => {
+                // 1. Get filtered data for KPI
+                let targetData = filteredData.filter(d => classifyData(d).key === currentKpiKeyForAI);
+                
+                if (targetData.length === 0) {
+                    aiContent.innerHTML = '<p class="text-red-400 text-center mt-10">ไม่พบข้อมูลสำหรับหมวดหมู่นี้ในช่วงเวลาที่เลือก</p>';
+                    return;
+                }
+
+                const classification = classifyData(targetData[0]); 
+                const isPositiveKPI = classification.isPos;
+                const textColumn = isPositiveKPI ? 'ชื่นชม' : 'ร้องเรียน';
+
+                // 2. Count by Dept and Collect Texts
+                const deptCounts = {};
+                const deptTexts = {}; 
+
+                targetData.forEach(d => {
+                    const dep = d['แผนก'] || 'ไม่ระบุ';
+                    deptCounts[dep] = (deptCounts[dep] || 0) + 1;
+                    
+                    if (!deptTexts[dep]) deptTexts[dep] = [];
+                    let rawText = d[textColumn];
+                    if (rawText && rawText.length > 2 && rawText !== '-') {
+                         // Mask names
+                        rawText = rawText.replace(/(คุณ|นาย|นาง|นส\.|ดร\.|นพ\.|พญ\.|เจ้าหน้าที่|พยาบาล|หมอ)\s*[ก-๙]+/g, '$1[ระบุชื่อ]');
+                        deptTexts[dep].push(rawText);
+                    }
+                });
+
+                // Sort Depts
+                const sortedDepts = Object.entries(deptCounts).sort((a,b) => b[1] - a[1]);
+                const total = targetData.length;
+                
+                // 3. Build HTML
+                let html = `<div class="typing-effect text-sm space-y-4">`;
+                html += `<div class="flex items-center gap-2 mb-2"><span class="bg-blue-100 text-blue-700 px-2 py-1 rounded text-xs font-bold">สรุปภาพรวม</span> <span class="text-slate-500 text-xs">พบทั้งหมด ${total} เรื่อง</span></div>`;
+
+                // Loop Top 2
+                const topN = Math.min(sortedDepts.length, 2);
+                for (let i = 0; i < topN; i++) {
+                    const deptName = sortedDepts[i][0];
+                    const count = sortedDepts[i][1];
+                    const pct = ((count / total) * 100).toFixed(1);
+                    const texts = deptTexts[deptName] || [];
+                    
+                    // NEW: Soft Keyword Analysis
+                    const analysisHtml = analyzeTextSoftly(texts, isPositiveKPI);
+
+                    html += `<div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition">`;
+                    html += `<div class="flex justify-between items-center mb-2 border-b border-slate-100 pb-2">`;
+                    html += `<span class="font-bold text-primary text-base"><span class="text-secondary mr-2">#${i+1}</span> ${deptName}</span>`;
+                    html += `<span class="text-xs bg-slate-100 px-2 py-1 rounded-full text-slate-500 font-bold">${count} เรื่อง (${pct}%)</span>`;
+                    html += `</div>`;
+                    
+                    html += `<div class="text-xs leading-relaxed mb-2">`;
+                    html += analysisHtml; // Insert analysis result
+                    html += `</div>`;
+                    
+                    html += `</div>`;
+                }
+                
+                if (sortedDepts.length > 2) {
+                   html += `<p class="text-xs text-slate-400 mt-2 text-center border-t pt-2">และแผนกอื่นๆ อีก ${sortedDepts.length - 2} แผนก</p>`;
+                }
+                
+                html += `</div>`;
+                aiContent.innerHTML = html;
+
+            }, 800); 
+        }
+
+        // --- Admin Functions ---
+        function checkLogin() {
+            const u = document.getElementById('username').value;
+            const p = document.getElementById('password').value;
+            if(u === 'admin' && p === '1234') {
+                document.getElementById('loginSection').classList.add('hidden');
+                document.getElementById('adminPanel').classList.remove('hidden');
+                renderTable();
+            } else {
+                document.getElementById('loginError').classList.remove('hidden');
+            }
+        }
+
+        function logout() {
+            document.getElementById('loginSection').classList.remove('hidden');
+            document.getElementById('adminPanel').classList.add('hidden');
+            document.getElementById('username').value = '';
+            document.getElementById('password').value = '';
+        }
+
+        function renderTable() {
+            const tbody = document.getElementById('dataTableBody');
+            tbody.innerHTML = '';
+            const displayData = filteredData.slice(0, 100);
+            displayData.forEach(row => {
+                const tr = document.createElement('tr');
+                tr.className = "hover:bg-blue-50 transition border-b border-slate-100";
+                const classification = classifyData(row);
+                let content = "";
+                if (row['ร้องเรียน'] && row['ร้องเรียน'].length > 1 && row['ร้องเรียน'] !== '-') content += `<span class="text-blue-500 font-semibold">[ร้องเรียน]</span> ${row['ร้องเรียน']}`;
+                if (row['ชื่นชม'] && row['ชื่นชม'].length > 1 && row['ชื่นชม'] !== '-') {
+                    if(content) content += "<br>";
+                    content += `<span class="text-pink-500 font-semibold">[ชื่นชม]</span> ${row['ชื่นชม']}`;
+                }
+                if (!content) content = "-";
+                tr.innerHTML = `<td class="px-4 py-3 font-medium text-slate-900">${row['หมายเลขข้อร้องเรียน'] || '-'}</td><td class="px-4 py-3 text-xs whitespace-nowrap">${row['วันที่เกิดเหตุ'] || '-'}</td><td class="px-4 py-3 text-xs">${row['แผนก'] || '-'}</td><td class="px-4 py-3 text-xs"><span class="bg-slate-100 px-2 py-1 rounded-md border border-slate-200">${classification.label}</span></td><td class="px-4 py-3 text-sm leading-relaxed">${content}</td>`;
+                tbody.appendChild(tr);
+            });
+        }
+    </script>
+</body>
+</html>
